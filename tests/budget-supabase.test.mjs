@@ -297,3 +297,30 @@ test("monthly savings targets and actual savings use independent storage", async
   await saveSavings("2026-11", 30000)
   assert.equal(calls.filter(call => call.write).at(-1).table, "savings")
 })
+
+test("baby supplement uses mL and shared editors retain host ownership", async () => {
+  const { saveBabyEntry } = await import("../src/data/baby-server.ts")
+  const calls = setup({ user: "viewer-b", email: "viewer@example.com", rows: { viewers: [{ host_id: "owner-a" }], baby_entries: [{ id }] } })
+  const result = await saveBabyEntry({ id, occurred_at: "2026-12-16T10:00:00Z", left_minutes: null, right_minutes: null, supplement_ml: 65.5, pee: null, poop: null, note: "", revision: 0 })
+  assert.deepEqual(result, {})
+  const write = calls.find(call => call.table === "baby_entries").write
+  assert.equal(write.supplement_ml, 65.5)
+  assert.equal(write.user_id, "owner-a")
+  assert.equal(write.updated_by, "viewer-b")
+  assert.equal("supplement_grams" in write, false)
+})
+
+test("baby edits preserve historical grams and detect conflicting revisions", async () => {
+  const { saveBabyEntry } = await import("../src/data/baby-server.ts")
+  const input = { id, occurred_at: "2026-12-16T10:00:00Z", left_minutes: 12, right_minutes: 8, supplement_ml: 60, supplement_grams: 20, pee: "normal", poop: null, note: "", revision: 2 }
+  const calls = setup({ rows: { baby_entries: [{ id }] } })
+  assert.deepEqual(await saveBabyEntry(input), {})
+  const query = calls.find(call => call.table === "baby_entries")
+  assert.ok(query.filters.some(([key, value]) => key === "revision" && value === 2))
+  assert.equal(query.write.revision, 3)
+  assert.equal("supplement_grams" in query.write, false)
+  setup()
+  assert.match((await saveBabyEntry(input)).error, /başka bir kişi/)
+  setup({ failure: true })
+  assert.ok((await saveBabyEntry(input)).error)
+})

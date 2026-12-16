@@ -28,7 +28,7 @@ export function SheetContent({ children, className, side = "bottom", showCloseBu
   return (
     <DrawerPortal>
       <DrawerOverlay className="bg-black/40" style={{ zIndex: layer }} />
-      <DrawerPrimitive.Content {...props} data-slot="drawer-content" data-panel-source-side={side} className="fixed inset-x-0 bottom-0 top-10 mt-0 flex h-auto max-h-none flex-col overflow-hidden rounded-t-[10px] bg-background text-foreground outline-none" style={{ ...props.style, zIndex: layer }}>
+      <DrawerPrimitive.Content {...props} data-slot="drawer-content" data-panel-source-side={side} className="fixed inset-x-0 bottom-0 top-10 mt-0 flex h-auto max-h-none flex-col overflow-clip rounded-t-[10px] bg-background text-foreground outline-none" style={{ ...props.style, zIndex: layer }}>
         <div className={cn("flex min-h-0 flex-1 flex-col rounded-t-[10px] px-4 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]", contained ? "overflow-hidden" : "overflow-y-auto")}>
           <div aria-hidden className={cn("mx-auto h-1.5 w-12 shrink-0 rounded-full bg-muted-foreground/30", contained ? "mb-3" : "mb-5")} />
           <div className={cn("relative mx-auto flex w-full max-w-md flex-1 flex-col sm:max-w-md", contained ? "min-h-0 overflow-hidden" : "overflow-visible", className)}>
