@@ -6,7 +6,9 @@ import { Info, X, Plus, Trash2, ChartNoAxesCombined } from "lucide-react"
 import { Dialog } from "radix-ui"
 import { useToast } from "@/components/ui/toast"
 import { BudgetTransactions } from "@/components/budget/budget-transactions"
+import { QuickExpenseDrawer } from "@/components/budget/quick-expense-drawer"
 import { ExpenseQuickActions } from "@/components/budget/expense-quick-actions"
+import { BudgetCards } from "@/components/budget/budget-cards"
 import { SpendingChart } from "@/components/budget/spending-chart"
 import { BudgetDateField } from "@/components/budget/budget-fields"
 import { BudgetCategoryField, BudgetCategoryManager, BudgetSummary } from "@/components/budget/budget-panels"
@@ -167,6 +169,19 @@ export function BudgetView({ initial, quickActions, profile }: { profile: Accoun
     finally { endSave() }
   }
 
+  async function addQuickExpense(entry: BudgetEntry) {
+    if (!beginSave()) return false
+    try {
+      const result = await saveEntry(entry)
+      if (result.error || !result.entry) { toast.error(result.error ?? "İşlem kaydedilemedi."); return false }
+      setUpdated(current => upsertBudgetEntry(current, result.entry!))
+      goToMonth(budgetPeriodForDate(result.entry.date))
+      toast.success("Harcama eklendi")
+      return true
+    } catch { toast.error("İşlem kaydedilemedi. Bağlantını kontrol edip tekrar dene."); return false }
+    finally { endSave() }
+  }
+
   async function removeSelected(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (confirmation !== "onaylıyorum" || !selectedIds.length) return
@@ -201,7 +216,7 @@ export function BudgetView({ initial, quickActions, profile }: { profile: Accoun
       <BudgetSummary readOnly={readOnly} entries={monthlyEntries} preferences={preferences} month={month} onSave={commitSavings} onSaveTarget={commitSavingsTarget} disabled={!hydrated || saving || Boolean(initial.error)} />
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-2"><BudgetCategoryManager readOnly={readOnly} categories={preferences.categories} disabled={!hydrated || saving || Boolean(initial.error)} onSave={commitCategories} /><Button variant="outline" className="rounded-full" disabled={!hydrated || saving || Boolean(initial.error)} onClick={() => setSpendingOpen(true)}><ChartNoAxesCombined className="size-4" aria-hidden />Harcamalar</Button></div>
+        <div className="flex flex-wrap gap-2"><BudgetCategoryManager readOnly={readOnly} categories={preferences.categories} disabled={!hydrated || saving || Boolean(initial.error)} onSave={commitCategories} /><Button variant="outline" className="rounded-full" disabled={!hydrated || saving || Boolean(initial.error)} onClick={() => setSpendingOpen(true)}><ChartNoAxesCombined className="size-4 text-orange-600 dark:text-orange-400" aria-hidden />Harcamalar</Button>{!readOnly && <QuickExpenseDrawer entries={entries} categories={preferences.categories} disabled={!hydrated || saving || Boolean(initial.error)} onSave={addQuickExpense} onAdd={() => openEntry(false)} />}</div>
       </div>
 
       <BudgetTransactions
@@ -246,9 +261,14 @@ export function BudgetView({ initial, quickActions, profile }: { profile: Accoun
         <SheetContent>
           <SheetHeader>
             <SheetTitle>Harcamalar</SheetTitle>
-            <SheetDescription><span className="capitalize">{monthLabel}</span> dönemindeki harcamalarının kategori dağılımı. Sabit giderler dahil değildir.</SheetDescription>
+            <SheetDescription><span className="capitalize">{monthLabel}</span> dönemindeki harcamalarının kategori dağılımı. Sabit giderler dahil değildir. Çubukları ve toplamları görmek için yana kaydır.</SheetDescription>
           </SheetHeader>
-          <SpendingChart entries={monthlyEntries} categories={preferences.categories} status={initial.error || (!hydrated ? "Yükleniyor…" : "")} />
+          <div data-vaul-no-drag>
+            <BudgetCards labels={["Halka grafik", "Çubuklar ve toplamlar"]} label="Harcama kartları">
+              <SpendingChart entries={monthlyEntries} categories={preferences.categories} status={initial.error || (!hydrated ? "Yükleniyor…" : "")} />
+              <SpendingChart entries={monthlyEntries} categories={preferences.categories} status={initial.error || (!hydrated ? "Yükleniyor…" : "")} variant="bars" />
+            </BudgetCards>
+          </div>
         </SheetContent>
       </Sheet>
 

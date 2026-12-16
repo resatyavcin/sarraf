@@ -1,7 +1,8 @@
 "use client"
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react"
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Delete, Hash } from "lucide-react"
+import { useState, type KeyboardEvent } from "react"
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Hash } from "lucide-react"
+import { AmountDisplay, AmountKeypad } from "@/components/budget/amount-keypad"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/booking-link/panel-sheet"
 import { parseAmount, todayLocal } from "@/lib/budget"
@@ -10,7 +11,7 @@ import { cn } from "@/lib/utils"
 const months = Array.from({ length: 12 }, (_, index) => new Intl.DateTimeFormat("tr-TR", { month: "long" }).format(new Date(2026, index, 1)))
 const fieldClass = "flex min-h-12 w-full min-w-0 items-center justify-between gap-2 rounded-xl border bg-background px-3 py-3 text-left text-sm outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring"
 
-export function BudgetDateField({ label, value, onChange, monthOnly = false, heading, min, optional = false }: { label: string; value: string; onChange: (value: string) => void; monthOnly?: boolean; heading?: string; min?: string; optional?: boolean }) {
+export function BudgetDateField({ label, value, onChange, monthOnly = false, heading, min, optional = false, compact = false }: { label: string; value: string; onChange: (value: string) => void; monthOnly?: boolean; heading?: string; min?: string; optional?: boolean; compact?: boolean }) {
   const [open, setOpen] = useState(false)
   const [view, setView] = useState("")
   const [choosingMonth, setChoosingMonth] = useState(false)
@@ -28,14 +29,14 @@ export function BudgetDateField({ label, value, onChange, monthOnly = false, hea
   const display = value ? new Intl.DateTimeFormat("tr-TR", { ...(monthOnly ? {} : { day: "numeric" as const }), month: "long", year: "numeric" }).format(new Date(`${value}${monthOnly ? "-01" : ""}T12:00:00`)) : optional ? "Bitiş yok" : "Seç"
   const trigger = (
     <button type="button" aria-label={`${label}: ${display}`} aria-haspopup="dialog" aria-expanded={open}
-      className={heading ? "-ml-2 inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-xl px-2 py-1 text-lg font-bold tracking-tight outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring sm:text-2xl" : fieldClass}
+      className={heading ? "-ml-2 inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-xl px-2 py-1 text-lg font-bold tracking-tight outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring sm:text-2xl" : compact ? "inline-flex min-h-10 items-center justify-center gap-2 rounded-full px-3 text-xs text-muted-foreground outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring" : fieldClass}
       onClick={() => { setView((value || todayLocal()).slice(0, 7)); setChoosingMonth(monthOnly); setOpen(true) }}>
       {heading ? <><span className="truncate">{heading} {value && months[Number(value.slice(5, 7)) - 1]}</span><ChevronDown aria-hidden className="size-4 shrink-0 text-muted-foreground" /></> : <><span className="min-w-0 break-words">{display}</span><CalendarDays className="size-4 shrink-0 text-muted-foreground" /></>}
     </button>
   )
   return (
     <div className="grid min-w-0 gap-2">
-      {heading ? <h1>{trigger}</h1> : <><span className="text-sm font-medium">{label}</span>{trigger}</>}
+      {heading ? <h1>{trigger}</h1> : <><span className={compact ? "sr-only" : "text-sm font-medium"}>{label}</span>{trigger}</>}
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent>
           <SheetHeader><SheetTitle>{label}</SheetTitle><SheetDescription>{monthOnly ? "Bir ay seçtiğinde kaydedilir." : "Bir gün seçtiğinde kaydedilir."}</SheetDescription></SheetHeader>
@@ -62,14 +63,6 @@ export function BudgetDateField({ label, value, onChange, monthOnly = false, hea
 export function BudgetAmountField({ value, onChange, label = "Tutar (₺)", allowZero = false }: { value: string; onChange: (value: string) => void; label?: string; allowZero?: boolean }) {
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState("")
-  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const repeatTimer = useRef<ReturnType<typeof setInterval> | null>(null)
-  const repeated = useRef(false)
-  function stopHold() {
-    if (holdTimer.current) clearTimeout(holdTimer.current)
-    if (repeatTimer.current) clearInterval(repeatTimer.current)
-  }
-  useEffect(() => () => stopHold(), [])
   const canConfirm = parseAmount(draft) !== null || (allowZero && /^0+(?:,0{0,2})?$/.test(draft))
   function press(key: string) {
     if (key === "delete") { setDraft((previous) => previous.slice(0, -1)); return }
@@ -89,9 +82,11 @@ export function BudgetAmountField({ value, onChange, label = "Tutar (₺)", allo
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetContent onKeyDown={keyboard}>
         <SheetHeader><SheetTitle>{label}</SheetTitle><SheetDescription>Tuşlarla tutarı yaz, tamamladığında onayla.</SheetDescription></SheetHeader>
-        <output aria-live="polite" className="mb-6 block break-all rounded-2xl bg-muted/40 px-4 py-6 text-right text-3xl font-semibold tabular-nums">{(draft || "0").replace(/\B(?=(\d{3})+(?!\d))/g, ".")}<span className="ml-2 text-xl text-muted-foreground">₺</span></output>
-        <div className="grid grid-cols-3 gap-2">{["1", "2", "3", "4", "5", "6", "7", "8", "9", ",", "0", "delete"].map((key) => <Button key={key} type="button" variant="secondary" aria-label={key === "delete" ? "Son rakamı sil" : key === "," ? "Ondalık ayırıcı" : key} className="h-14 rounded-2xl text-xl" onPointerDown={(event) => { if (key !== "delete" || event.button !== 0) return; stopHold(); repeated.current = false; event.currentTarget.setPointerCapture(event.pointerId); holdTimer.current = setTimeout(() => { repeated.current = true; press("delete"); repeatTimer.current = setInterval(() => press("delete"), 80) }, 380) }} onPointerUp={stopHold} onPointerCancel={stopHold} onLostPointerCapture={stopHold} onClick={(event) => { if (key === "delete" && event.detail > 0 && repeated.current) { repeated.current = false; return }; press(key) }}>{key === "delete" ? <Delete className="size-5" /> : key}</Button>)}</div>
+        <div className="flex flex-1 flex-col justify-end">
+          <div className="my-auto"><AmountDisplay value={draft} /></div>
+          <AmountKeypad onPress={press} />
         <Button type="button" className="mt-5 h-12 w-full rounded-full" disabled={!canConfirm} onClick={confirm}>Tamam</Button>
+        </div>
       </SheetContent>
     </Sheet>
   </div>

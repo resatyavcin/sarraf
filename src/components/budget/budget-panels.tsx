@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
-import { ChevronRight, Info, ReceiptText, X, Pencil } from "lucide-react";
+import { ChevronRight, Info, ReceiptText, X, Pencil, LayoutGrid } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { BudgetCards } from "@/components/budget/budget-cards";
 import { isCardStatementCategory } from "@/lib/budget-categories";
@@ -96,6 +96,7 @@ export function BudgetCategoryManager({
           setOpen(true);
         }}
       >
+        <LayoutGrid className="size-4 text-violet-600 dark:text-violet-400" aria-hidden />
         Kategoriler
       </Button>
       <Sheet open={open} onOpenChange={(value) => { if (!disabled) setOpen(value); }}>

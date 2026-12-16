@@ -2,17 +2,20 @@
 
 import { useRef, useState, type ReactNode } from "react";
 
-export function BudgetCards({ children }: { children: ReactNode[] }) {
+export function BudgetCards({ children, labels = ["Harcanabilir kalan", "Bu ay biriktirdiğin"], label = "Aylık bütçe kartları" }: {
+  children: ReactNode[];
+  labels?: string[];
+  label?: string;
+}) {
   const [active, setActive] = useState(0);
   const [drag, setDrag] = useState(0);
   const gesture = useRef<{ x: number; y: number; horizontal: boolean } | null>(null);
   const suppressClick = useRef(false);
-  const labels = ["Harcanabilir kalan", "Bu ay biriktirdiğin"];
   return <div className="w-full min-w-0 space-y-1">
-    <div role="region" aria-label="Aylık bütçe kartları" aria-roledescription="kaydırılabilir kartlar" tabIndex={0}
+    <div role="region" aria-label={label} aria-roledescription="kaydırılabilir kartlar" tabIndex={0}
       className="w-full min-w-0 touch-pan-y overflow-hidden rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
       onKeyDown={event => { if (event.target !== event.currentTarget) return; if (event.key === "ArrowRight" || event.key === "ArrowLeft") { event.preventDefault(); setActive(event.key === "ArrowRight" ? 1 : 0); } }}
-      onPointerDown={event => { if (!event.isPrimary || event.button !== 0) return; suppressClick.current = false; gesture.current = { x: event.clientX, y: event.clientY, horizontal: false }; }}
+      onPointerDown={event => { if (!event.isPrimary || event.button !== 0) return; suppressClick.current = false; if (event.target instanceof Element && event.target.closest("[data-card-no-drag]")) return; gesture.current = { x: event.clientX, y: event.clientY, horizontal: false }; }}
       onPointerMove={event => {
         const start = gesture.current;
         if (!start) return;

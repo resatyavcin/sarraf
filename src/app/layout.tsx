@@ -11,6 +11,10 @@ const font = localFont({
 export const metadata: Metadata = {
   title: "Sarraf",
   description: "Kişisel bütçe yönetimi",
+  icons: {
+    icon: [{ url: "/favicon-32.png", sizes: "32x32", type: "image/png" }],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
 };
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (

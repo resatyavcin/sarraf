@@ -16,3 +16,7 @@ export function groupCardStatements(categories: BudgetCategory[], entries: Budge
     entries: entries.map(entry => entry.categoryId && ids.has(entry.categoryId) ? { ...entry, categoryId: representative.id } : entry),
   };
 }
+
+export function budgetCategoryColors(categories: BudgetCategory[]) {
+  return new Map(categories.map((category, index) => [category.id, `hsl(${(260 + index * 137.508) % 360} 65% 57%)`]))
+}
