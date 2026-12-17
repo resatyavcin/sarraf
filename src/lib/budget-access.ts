@@ -7,15 +7,15 @@ export async function getAccountAccess(db: SupabaseClient, user: User) {
   const { data, error } = await db.from("viewers").select("host_id").eq("viewer_email", email).maybeSingle();
   if (error) throw new Error("Paylaşım yetkileri kontrol edilemedi.");
   return data?.host_id && data.host_id !== user.id
-    ? { ownerId: String(data.host_id), role: "viewer" as const }
+    ? { ownerId: String(data.host_id), role: "editor" as const }
     : { ownerId: user.id, role: "owner" as const };
 }
 
-export async function budgetContext(write = false) {
+export async function budgetContext(ownerOnly = false) {
   const db = await createClient();
   const { data: { user }, error } = await db.auth.getUser();
   if (error || !user) throw new Error("Oturumun sona erdi. Lütfen yeniden giriş yap.");
   const access = await getAccountAccess(db, user);
-  if (write && access.role !== "owner") throw new Error("Bu bütçe salt okunur.");
+  if (ownerOnly && access.role !== "owner") throw new Error("Paylaşım izinlerini yalnızca bütçe sahibi yönetebilir.");
   return { db, userId: access.ownerId, user, access };
 }

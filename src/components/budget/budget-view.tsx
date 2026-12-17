@@ -2,7 +2,7 @@
 
 import { PanelShell } from "@/components/layout/panel-shell"
 import { useEffect, useRef, useState, type FormEvent } from "react"
-import { Info, X, Plus, Trash2, ChartNoAxesCombined } from "lucide-react"
+import { Info, X, Plus, Trash2, ChartNoAxesCombined, Zap } from "lucide-react"
 import { Dialog } from "radix-ui"
 import { useToast } from "@/components/ui/toast"
 import { BudgetTransactions } from "@/components/budget/budget-transactions"
@@ -28,7 +28,7 @@ const formatDate = (date: string) => new Intl.DateTimeFormat("tr-TR", { day: "nu
 
 export function BudgetView({ initial, quickActions, profile }: { profile: AccountProfile; quickActions: { items: QuickAction[]; error?: string }; initial: { entries: BudgetEntry[]; preferences: BudgetPreferences; error: string } }) {
   const toast = useToast()
-  const readOnly = profile.role === "viewer"
+  const readOnly = false
   const hydrated = useHydrated()
   const [quickItems, setQuickItems] = useState(quickActions.items)
   const [entries, setUpdated] = useState(initial.entries)
@@ -50,6 +50,7 @@ export function BudgetView({ initial, quickActions, profile }: { profile: Accoun
   const [query, setQuery] = useState("")
   const [filter, setFilter] = useState("")
   const [open, setOpen] = useState(false)
+  const [quickExpense, setQuickExpense] = useState({ open: false, amount: "", session: 0 })
   const [kind, setKind] = useState<BudgetEntry["kind"]>("expense")
   const [description, setDescription] = useState("")
   const [amount, setAmount] = useState("")
@@ -122,7 +123,11 @@ export function BudgetView({ initial, quickActions, profile }: { profile: Accoun
     setMonth(next); setSelected([]); setSelecting(false); setQuery(""); setFilter("")
   }
 
-  function openEntry(isRecurring: boolean) {
+  function openQuickExpense(amountCents?: number) {
+    setQuickExpense(previous => ({ open: true, amount: amountCents === undefined ? "" : String(amountCents / 100).replace(".", ","), session: previous.session + 1 }))
+  }
+
+  function openEntry(isRecurring: boolean, amountCents?: number) {
     setEditingId(null)
     setCategoryId("")
     setRecurring(isRecurring)
@@ -130,7 +135,7 @@ export function BudgetView({ initial, quickActions, profile }: { profile: Accoun
     setEndMonth("")
     setKind("expense")
     setDescription("")
-    setAmount("")
+    setAmount(amountCents === undefined ? "" : String(amountCents / 100).replace(".", ","))
     setDate(month === currentMonth ? todayLocal() : `${month}-01`)
     setError("")
     setOpen(true)
@@ -212,12 +217,13 @@ export function BudgetView({ initial, quickActions, profile }: { profile: Accoun
 
       {initial.error && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/20 p-4"><p className="text-sm text-destructive">{initial.error}</p><Button variant="outline" className="rounded-full" onClick={() => window.location.reload()}>Tekrar dene</Button></div>}
 
-      {readOnly && <p className="rounded-xl bg-secondary px-4 py-3 text-sm text-secondary-foreground">Paylaşılan bütçeyi görüntülüyorsun · Salt okunur</p>}
+      {profile.role === "editor" && <p className="rounded-xl bg-secondary px-4 py-3 text-sm text-secondary-foreground">Paylaşılan bütçe · Düzenleme yetkisi</p>}
       <BudgetSummary readOnly={readOnly} entries={monthlyEntries} preferences={preferences} month={month} onSave={commitSavings} onSaveTarget={commitSavingsTarget} disabled={!hydrated || saving || Boolean(initial.error)} />
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-2"><BudgetCategoryManager readOnly={readOnly} categories={preferences.categories} disabled={!hydrated || saving || Boolean(initial.error)} onSave={commitCategories} /><Button variant="outline" className="rounded-full" disabled={!hydrated || saving || Boolean(initial.error)} onClick={() => setSpendingOpen(true)}><ChartNoAxesCombined className="size-4 text-orange-600 dark:text-orange-400" aria-hidden />Harcamalar</Button>{!readOnly && <QuickExpenseDrawer entries={entries} categories={preferences.categories} disabled={!hydrated || saving || Boolean(initial.error)} onSave={addQuickExpense} onAdd={() => openEntry(false)} />}</div>
+        <div className="flex flex-wrap gap-2"><BudgetCategoryManager readOnly={readOnly} categories={preferences.categories} disabled={!hydrated || saving || Boolean(initial.error)} onSave={commitCategories} /><Button variant="outline" className="rounded-full" disabled={!hydrated || saving || Boolean(initial.error)} onClick={() => setSpendingOpen(true)}><ChartNoAxesCombined className="size-4 text-orange-600 dark:text-orange-400" aria-hidden />Harcamalar</Button>{!readOnly && <Button variant="outline" className="rounded-full" disabled={!hydrated || saving || Boolean(initial.error)} onClick={() => openQuickExpense()}><Zap className="size-4 text-sky-600 dark:text-sky-400" aria-hidden />Hızlı işlem</Button>}</div>
       </div>
+      {!readOnly && <QuickExpenseDrawer key={quickExpense.session} open={quickExpense.open} onOpenChange={value => setQuickExpense(previous => ({ ...previous, open: value }))} initialAmount={quickExpense.amount} entries={entries} categories={preferences.categories} disabled={!hydrated || saving || Boolean(initial.error)} onSave={addQuickExpense} onAdd={amountCents => openEntry(false, amountCents)} />}
 
       <BudgetTransactions
         readOnly={readOnly}
@@ -237,9 +243,11 @@ export function BudgetView({ initial, quickActions, profile }: { profile: Accoun
         onSelect={(id, checked) => setSelected((ids) => checked ? [...new Set([...ids, id])] : ids.filter((item) => item !== id))}
         onEdit={(entry) => editEntry(entries.find((item) => item.id === entry.id) ?? entry)}
         loading={!hydrated}
+        saving={saving}
         error={initial.error}
         onLatestMonth={latestMonth && latestMonth !== month ? () => goToMonth(latestMonth) : undefined}
-        onAdd={() => openEntry(false)}
+        onAdd={amountCents => openEntry(false, amountCents)}
+        onQuickAdd={openQuickExpense}
       />
       {entries.some((entry) => entry.recurrence) && <>
 

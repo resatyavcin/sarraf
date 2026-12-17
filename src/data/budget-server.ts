@@ -80,7 +80,7 @@ export async function saveEntry(entry: BudgetEntry): Promise<{ entry?: BudgetEnt
   if (!fixed && !entry.categoryId) return { error: "Kategori seçmelisin." };
   if (entry.recurrence?.excludedMonths.length) return { error: "Bu kayıtta ay atlama desteklenmiyor." };
   try {
-    const { db, userId } = await context(true);
+    const { db, userId } = await context();
     if (fixed) {
       const existingCategories = await readRows<BudgetCategory>(db, "budget_categories", "id,name", userId);
       const automatic = systemCategories(existingCategories);
@@ -129,7 +129,7 @@ export async function deleteEntries(ids: string[], month: string): Promise<{ del
   if (normal.length + incomes.length !== ids.length) return { error: "Silinecek işlemleri kontrol et." };
   const deletedIds: string[] = [];
   try {
-    const { db, userId } = await context(true);
+    const { db, userId } = await context();
     if (normal.length) {
       const [originals, categories] = await Promise.all([
         db.from("budget_entries").select(ENTRY_COLUMNS).eq("user_id", userId).in("id", normal),
@@ -173,7 +173,7 @@ export async function saveCategory(category: BudgetCategory): Promise<{ error?: 
   if (!validCategory(category) || !UUID.test(category.id) || ["sabit", "gelir", "kategorisiz"].includes(category.name.trim().toLocaleLowerCase("tr-TR"))) return { error: "Kategori adını kontrol et." };
   if (isCardStatementCategory(category.name) && category.name.trim().toLocaleLowerCase("tr-TR") !== "kart ekstresi") return { error: "Kategori olarak Kart Ekstresi kullan. Banka adını işlem açıklamasına yaz." };
   try {
-    const { db, userId } = await context(true);
+    const { db, userId } = await context();
     const existing = await db.from("budget_categories").select("name").eq("id", category.id).eq("user_id", userId).limit(1);
     if (existing.error) throw existing.error;
     if (existing.data.some(row => ["Sabit", "Gelir"].includes(row.name) || isCardStatementCategory(row.name))) return { error: "Bu ortak kategori değiştirilemez." };
@@ -186,7 +186,7 @@ export async function saveCategory(category: BudgetCategory): Promise<{ error?: 
 export async function saveSavings(month: string, cents: number): Promise<{ error?: string }> {
   if (!isValidMonth(month) || !Number.isSafeInteger(cents) || cents < 0) return { error: "Birikim tutarını kontrol et." };
   try {
-    const { db, userId } = await context(true);
+    const { db, userId } = await context();
     const { error } = await db.from("savings").upsert({ user_id: userId, month: `${month}-01`, amount: cents / 100, updated_at: new Date().toISOString() }, { onConflict: "user_id,month" });
     if (error) throw error;
     return {};
@@ -197,7 +197,7 @@ export async function saveSavings(month: string, cents: number): Promise<{ error
 export async function saveSavingsTarget(month: string, cents: number): Promise<{ error?: string }> {
   if (!isValidMonth(month) || !Number.isSafeInteger(cents) || cents < 0) return { error: "Hedef tutarını kontrol et." };
   try {
-    const { db, userId } = await context(true);
+    const { db, userId } = await context();
     const { error } = await db.from("budget_savings_targets").upsert({ user_id: userId, month: `${month}-01`, amount: cents / 100, updated_at: new Date().toISOString() }, { onConflict: "user_id,month" });
     if (error) throw error;
     return {};

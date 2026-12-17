@@ -202,7 +202,7 @@ test("quick actions preload all categories once with pagination and owner scope"
 })
 
 
-test("shared budget viewers read the host rows but every mutation is denied", async () => {
+test("shared editors write host records but cannot manage sharing", async () => {
   const { addQuickAction, removeQuickAction } = await import("../src/data/budget-quick-actions.ts")
   const { addBudgetViewer, removeBudgetViewer } = await import("../src/data/budget-viewers.ts")
   const calls = setup({ user: "reader", email: "reader@example.com", rows: { viewers: [{ host_id: "host-owner" }], budget_entries: [row] } })
@@ -210,16 +210,18 @@ test("shared budget viewers read the host rows but every mutation is denied", as
   assert.equal(loaded.error, "")
   assert.equal(loaded.entries.length, 1)
   assert.ok(calls.filter(call => call.table !== "viewers").every(call => call.filters.some(([key, value]) => key === "user_id" && value === "host-owner")))
-  assert.ok((await saveEntry(entryFromRow(row))).error)
-  assert.ok((await saveCategory({ id, name: "Market" })).error)
-  assert.ok((await saveSavings("2026-11", 100)).error)
-  assert.ok((await saveSavingsTarget("2026-11", 100)).error)
-  assert.ok((await deleteEntries([id], "2026-11")).error)
-  assert.ok((await addQuickAction(id, "Acıbadem")).error)
-  assert.ok((await removeQuickAction(id)).error)
+  assert.ok((await saveEntry(entryFromRow(row))).entry)
+  assert.equal((await saveCategory({ id, name: "Market" })).error, undefined)
+  assert.equal((await saveSavings("2026-11", 100)).error, undefined)
+  assert.equal((await saveSavingsTarget("2026-11", 100)).error, undefined)
+  assert.equal((await deleteEntries([id], "2026-11")).error, undefined)
+  assert.equal((await addQuickAction(id, "Acıbadem")).error, undefined)
+  assert.equal((await removeQuickAction(id)).error, undefined)
   assert.ok((await addBudgetViewer("someone@example.com")).error)
   assert.ok((await removeBudgetViewer("someone@example.com")).error)
-  assert.ok(calls.every(call => !call.write && !call.delete))
+  assert.ok(calls.filter(call => call.write).every(call => call.write.user_id === "host-owner"))
+  assert.ok(calls.filter(call => call.delete).every(call => call.filters.some(([key, value]) => key === "user_id" && value === "host-owner")))
+  assert.ok(calls.filter(call => call.table === "viewers").every(call => !call.write && !call.delete))
 })
 
 test("owners manage only their own viewer grants and normalize email", async () => {

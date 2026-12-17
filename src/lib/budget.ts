@@ -8,6 +8,12 @@ export function parseAmount(value: string): number | null {
   return Number.isSafeInteger(cents) && cents > 0 ? cents : null
 }
 
+export function parseSearchAmount(value: string): number | null {
+  const amount = value.trim().replace(/^(?:₺|TL|TRY)\s*|\s*(?:₺|TL|TRY)$/gi, "")
+  const normalized = /^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(amount) ? amount.replaceAll(".", "") : amount
+  return parseAmount(normalized)
+}
+
 export function isValidDate(value: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value
 }
@@ -65,8 +71,11 @@ export function removeMonthEntries(entries: BudgetEntry[], ids: string[], month:
 
 export function selectBudgetEntries(entries: BudgetEntry[], categories: BudgetCategory[], query: string, categoryId: string, sort: "date" | "amount") {
   const term = query.trim().toLocaleLowerCase("tr-TR")
+  const amountCents = parseSearchAmount(query)
   const names = new Map(categories.map((category) => [category.id, category.name]))
-  return entries.filter((entry) => (!categoryId || entry.categoryId === categoryId) && (!term || `${entry.description} ${names.get(entry.categoryId ?? "") ?? ""}`.toLocaleLowerCase("tr-TR").includes(term)))
+  return entries.filter((entry) => (!categoryId || entry.categoryId === categoryId) && (!term || (amountCents !== null
+    ? entry.amountCents === amountCents
+    : `${entry.description} ${names.get(entry.categoryId ?? "") ?? ""}`.toLocaleLowerCase("tr-TR").includes(term))))
     .sort((a, b) => (sort === "amount" ? b.amountCents - a.amountCents : b.date.localeCompare(a.date)) || b.createdAt.localeCompare(a.createdAt))
 }
 

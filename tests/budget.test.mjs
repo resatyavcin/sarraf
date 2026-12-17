@@ -1,12 +1,26 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { parseAmount, budgetTotals, isValidDate, entriesForMonth, removeMonthEntries, selectBudgetEntries, monthBreakdown, upsertBudgetEntry, paginateBudgetEntries, savingsComparison, budgetPeriodForDate, budgetPeriodBounds } from "../src/lib/budget.ts"
+import { parseAmount, parseSearchAmount, budgetTotals, isValidDate, entriesForMonth, removeMonthEntries, selectBudgetEntries, monthBreakdown, upsertBudgetEntry, paginateBudgetEntries, savingsComparison, budgetPeriodForDate, budgetPeriodBounds } from "../src/lib/budget.ts"
 
 test("accepts Turkish decimal amounts and rejects invalid or ambiguous amounts", () => {
   assert.equal(parseAmount(" 123,45 "), 12345)
   assert.equal(parseAmount("0.01"), 1)
   assert.equal(parseAmount("10"), 1000)
   for (const value of ["", "0", "-1", "1.234", "1.234,56", "1e3", "NaN", "12abc"]) assert.equal(parseAmount(value), null)
+})
+
+test("amount searches accept Turkish money formatting without changing form validation", () => {
+  for (const value of ["1250,50", "1250.50", "1.250,50", "₺1.250,50", " 1.250,50 TL ", "TRY 1250,50"]) {
+    assert.equal(parseSearchAmount(value), 125050, value)
+  }
+  assert.equal(parseSearchAmount("1.250"), 125000)
+  assert.equal(parseSearchAmount("1.250.000"), 125000000)
+  assert.equal(parseSearchAmount("0,01"), 1)
+  assert.equal(parseSearchAmount("9999999999,99"), 999999999999)
+  for (const value of ["", "0", "-1250", "12abc", "Market 1250", "1e3", "1,250.50", "12.34,56", "1250,501", "10000000000"]) {
+    assert.equal(parseSearchAmount(value), null, value)
+  }
+  assert.equal(parseAmount("1.250,50"), null)
 })
 
 test("totals cents exactly and permits a negative balance", () => {
@@ -63,6 +77,25 @@ test("category search respects Turkish casing and amount sorting leaves source u
   assert.deepEqual(selectBudgetEntries(entries, categories, "", "", "amount").map((entry) => entry.id), ["b", "a"])
   assert.deepEqual(selectBudgetEntries(entries, categories, "malzeme", "office", "date"), [])
   assert.deepEqual(entries.map((entry) => entry.id), ["a", "b"])
+})
+
+test("amount searches match exact cents across income and expenses while respecting category filters", () => {
+  const categories = [{ id: "food", name: "Yemek" }, { id: "other", name: "Diğer" }]
+  const entries = [
+    { ...recurring, id: "expense", categoryId: "food", amountCents: 125050 },
+    { ...recurring, id: "income", kind: "income", amountCents: 125050 },
+    { ...recurring, id: "nearby", categoryId: "food", amountCents: 125051 },
+    { ...recurring, id: "description", description: "1250,50 numaralı ödeme", categoryId: "other", amountCents: 200000 },
+  ]
+  const snapshot = structuredClone(entries)
+  for (const query of ["1250,50", "1250.50", "₺1.250,50", "1.250,50 TL"]) {
+    assert.deepEqual(selectBudgetEntries(entries, categories, query, "", "date").map(entry => entry.id), ["expense", "income"])
+  }
+  assert.deepEqual(selectBudgetEntries(entries, categories, "1250,50", "food", "date").map(entry => entry.id), ["expense"])
+  assert.deepEqual(selectBudgetEntries(entries, categories, "1250,50", "other", "date"), [])
+  assert.deepEqual(selectBudgetEntries(entries, categories, "1250", "", "date"), [])
+  assert.deepEqual(selectBudgetEntries(entries, categories, "ödeme", "", "date").map(entry => entry.id), ["description"])
+  assert.deepEqual(entries, snapshot)
 })
 
 test("savings reduce spendable funds without becoming expenses or counting fixed costs twice", () => {

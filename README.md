@@ -40,11 +40,11 @@ Doğrulama: `pnpm check`, `pnpm exec next build --webpack`. Oturum gerektiren ca
 
 Tüm hızlı seçimler sayfa açılırken bütçeyle paralel olarak yüklenir ve ekranda bellekte tutulur. Normal gider formunda kategori seçince seçenekler ek istek olmadan yerel listeden süzülür. Ekleme/kaldırma bellekteki listeyi de günceller. Bir düğmeye dokunmak yalnızca açıklama alanını doldurur; işlem kaydetmez. Açıklama yazıldıktan sonra “Açıklamayı hızlı seçim olarak kaydet” ile yeni seçenek eklenir; yanındaki çarpı yalnızca kısayolu kaldırır. Mevcut gider kayıtları etkilenmez. Yeni tablo henüz oluşturulmadıysa normal gider kaydı çalışmaya devam eder.
 
-## Profil ve salt okunur paylaşım
+## Profil ve düzenleme yetkili paylaşım
 
-Google profilindeki ad, e-posta ve avatar hesap düğmesinde gösterilir. Hesap çekmecesinden mevcut `viewers` tablosuna e-posta eklenir veya erişim kaldırılır. E-posta gönderilmez; kişi eklenen e-postayla giriş yaptığında mevcut paylaşım ilişkisi üzerinden ev sahibinin bütçesini okur. Referans projedeki gibi bir görüntüleyici e-postası tek ev sahibine bağlıdır (`viewers.viewer_email` benzersiz). Paylaşımı olmayan yeni hesaplar kendi bütçesini görür.
+Google profilindeki ad, e-posta ve avatar hesap düğmesinde gösterilir. Hesap çekmecesinden mevcut `viewers` tablosuna e-posta eklenir veya erişim kaldırılır. E-posta gönderilmez; kişi eklenen e-postayla giriş yaptığında mevcut paylaşım ilişkisi üzerinden ev sahibinin bütçesini görür ve düzenler. Referans projedeki gibi bir görüntüleyici e-postası tek ev sahibine bağlıdır (`viewers.viewer_email` benzersiz). Paylaşımı olmayan yeni hesaplar kendi bütçesini görür.
 
-Görüntüleyicide yazma arayüzleri gizlenir; işlem, kategori, birikim, hızlı seçim ve paylaşım sunucu işlemleri ayrıca rolü doğrulayarak yazmayı reddeder. Mevcut `viewers` ve bütçe RLS politikaları kullanılır. Gerçek paylaşım yetkisi değişikliği, kullanıcının hesap ekranında Ekle/Kaldır düğmesine basmasıyla gerçekleşir.
+Paylaşılan kişiler işlem, kategori, birikim ve hızlı seçim ekleyebilir, düzenleyebilir ve silebilir. Paylaşım izinlerini yalnızca bütçe sahibi yönetir. Sunucu işlemleri paylaşılan bütçenin sahibini kullanır; veritabanı politikaları erişimi mevcut e-posta paylaşımıyla sınırlar. Mevcut `viewers` ve bütçe RLS politikaları kullanılır. Gerçek paylaşım yetkisi değişikliği, kullanıcının hesap ekranında Ekle/Kaldır düğmesine basmasıyla gerçekleşir.
 
 ## Eski ekstre tablosunu kaldırma
 

@@ -1,12 +1,12 @@
 "use client"
 
 import { useState } from "react"
-import { ArrowDownLeft, ArrowUpRight, Check, ChevronDown, Pencil, Plus, ReceiptText, Search } from "lucide-react"
+import { ArrowDownLeft, ArrowUpRight, Check, ChevronDown, Pencil, Plus, ReceiptText, Search, Zap } from "lucide-react"
 import { Checkbox } from "radix-ui"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/booking-link/panel-sheet"
 import { DrawerTrigger } from "@/components/ui/drawer"
-import { budgetTotals, formatMoney, selectBudgetEntries, paginateBudgetEntries } from "@/lib/budget"
+import { budgetTotals, formatMoney, parseSearchAmount, selectBudgetEntries, paginateBudgetEntries } from "@/lib/budget"
 import { cn } from "@/lib/utils"
 import type { BudgetCategory, BudgetEntry } from "@/types/budget"
 
@@ -37,20 +37,24 @@ type TransactionProps = {
   onSelect: (id: string, checked: boolean) => void
   onEdit: (entry: BudgetEntry) => void
   loading: boolean
+  saving: boolean
   error: string
   onLatestMonth?: () => void
-  onAdd: () => void
+  onAdd: (amountCents?: number) => void
+  onQuickAdd: (amountCents: number) => void
 }
 
 export function BudgetTransactions({
   readOnly = false, entries, categories, query, filter, onQuery: updateQuery, onFilter: updateFilter,
-  selecting, selectedIds, onToggleSelection, onSelect, onEdit, loading, error, onLatestMonth, onAdd,
+  selecting, selectedIds, onToggleSelection, onSelect, onEdit, loading, saving, error, onLatestMonth, onAdd, onQuickAdd,
 }: TransactionProps) {
   const [requestedPage, setPage] = useState(1)
   const [categoryFilterOpen, setCategoryFilterOpen] = useState(false)
   function onQuery(value: string) { setPage(1); updateQuery(value) }
   function onFilter(value: string) { setPage(1); updateFilter(value) }
   const shown = selectBudgetEntries(entries, categories, query, filter, "date")
+  const searchAmount = parseSearchAmount(query)
+  const canAddSearchAmount = !readOnly && searchAmount !== null
   const pagination = paginateBudgetEntries(shown, requestedPage)
   const filtered = Boolean(query || filter)
   const totals = filtered ? budgetTotals(shown) : null
@@ -79,16 +83,16 @@ export function BudgetTransactions({
             {selecting ? "Vazgeç" : "Seç"}
           </Button>
         )}
-          {!readOnly && <Button size="sm" className="rounded-full" disabled={loading || Boolean(error)} onClick={onAdd}><Plus className="size-4" aria-hidden />İşlem ekle</Button>}
+          {!readOnly && <Button size="sm" className="rounded-full" disabled={loading || saving || Boolean(error)} onClick={() => onAdd(searchAmount ?? undefined)}><Plus className="size-4" aria-hidden />İşlem ekle</Button>}
         </div>
       </header>
 
-      {entries.length > 0 && (
+      {!loading && !error && (
         <div className="space-y-3 border-t px-4 py-3 sm:px-5">
           <div className="flex flex-wrap items-center gap-2">
             <label className="relative w-full sm:w-auto sm:min-w-48 sm:flex-1">
               <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <input type="search" aria-label="İşlem veya kategori ara" placeholder="İşlem veya kategori ara"
+              <input type="search" aria-label="İşlem, kategori veya tutar ara" placeholder="İşlem, kategori veya tutar ara"
                 value={query} onChange={(event) => onQuery(event.target.value)}
                 className="h-10 w-full rounded-xl border bg-background pl-9 pr-3 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm" />
             </label>
@@ -133,9 +137,14 @@ export function BudgetTransactions({
             </span>
             <h3 className="text-sm font-semibold">{filtered ? "Sonuç bulunamadı" : "Bu ay işlem yok"}</h3>
             <p className="mb-4 mt-1 text-sm text-muted-foreground">
-              {filtered ? "Aramanı veya kategori filtreni değiştirebilirsin." : "Bu aya ait gelir ve giderler burada görünecek."}
+              {searchAmount !== null ? `${formatMoney(searchAmount)} tutarında işlem ${filter ? "seçili kategoride" : "bu ayda"} bulunamadı.${canAddSearchAmount ? " Bu tutarla yeni bir işlem ekleyebilirsin." : ""}` : filtered ? "Aramanı veya kategori filtreni değiştirebilirsin." : "Bu aya ait gelir ve giderler burada görünecek."}
             </p>
-            {filtered ? (
+            {canAddSearchAmount ? (
+              <div className="flex w-full max-w-sm flex-col gap-2 sm:flex-row sm:justify-center">
+                <Button className="rounded-full" disabled={saving} onClick={() => onAdd(searchAmount)}><Plus className="size-4" aria-hidden />İşlem ekle</Button>
+                <Button variant="outline" className="rounded-full" disabled={saving} onClick={() => onQuickAdd(searchAmount)}><Zap className="size-4 text-sky-600 dark:text-sky-400" aria-hidden />Hızlı işlem seç</Button>
+              </div>
+            ) : filtered ? (
               <Button size="sm" variant="outline" className="rounded-full" onClick={() => { onQuery(""); onFilter("") }}>Filtreleri temizle</Button>
             ) : (
               <div className="flex flex-wrap justify-center gap-2">

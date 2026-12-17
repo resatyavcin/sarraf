@@ -8,8 +8,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function getQuickActions(): Promise<{ items: QuickAction[]; error?: string }> {
   try {
-    const { db, userId, access } = await context();
-    if (access.role === "viewer") return { items: [] };
+    const { db, userId } = await context();
     const items: QuickAction[] = [];
     for (let offset = 0; ; offset += 500) {
       const { data, error } = await db.from("budget_quick_actions").select("id,label,category_id").eq("user_id", userId).order("label").order("id").range(offset, offset + 499);
@@ -24,7 +23,7 @@ export async function getQuickActions(): Promise<{ items: QuickAction[]; error?:
 export async function addQuickAction(categoryId: string, label: string): Promise<{ item?: QuickAction; error?: string }> {
   if (!uuid.test(categoryId) || typeof label !== "string" || !label.trim() || label.trim().length > 80) return { error: "Kategori ve açıklamayı kontrol et." };
   try {
-    const { db, userId } = await context(true);
+    const { db, userId } = await context();
     const category = await db.from("budget_categories").select("id").eq("user_id", userId).eq("id", categoryId).single();
     if (category.error || !category.data) return { error: "Kategori bulunamadı." };
     const { data, error } = await db.from("budget_quick_actions").insert({ user_id: userId, category_id: categoryId, label: label.trim() }).select("id,label,category_id").single();
@@ -36,7 +35,7 @@ export async function addQuickAction(categoryId: string, label: string): Promise
 export async function removeQuickAction(id: string): Promise<{ error?: string }> {
   if (!uuid.test(id)) return { error: "Geçersiz hızlı seçim." };
   try {
-    const { db, userId } = await context(true);
+    const { db, userId } = await context();
     const { error } = await db.from("budget_quick_actions").delete().eq("user_id", userId).eq("id", id);
     if (error) throw error;
     return {};
