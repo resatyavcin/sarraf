@@ -1,7 +1,9 @@
 "use client"
 
-import { useEffect, useRef, useState, type PointerEvent } from "react"
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react"
+import { ChartJoystick } from "@/components/budget/chart-joystick"
 import { budgetCategoryColors } from "@/lib/budget-categories"
+import { chartSliceAtPoint } from "@/lib/chart-control"
 import { formatMoney } from "@/lib/budget"
 import type { BudgetCategory, BudgetEntry } from "@/types/budget"
 
@@ -70,18 +72,27 @@ export function SpendingChart({ entries, categories, status, variant = "donut" }
   const colorFor = (id: string) => colors.get(id) ?? "#94a3b8"
 
   const selected = ranked.find(([id]) => id === selectedId)
+  function navigateCategories(event: KeyboardEvent) {
+    if (event.key === "Escape") { selectCategory(null); return }
+    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return
+    event.preventDefault()
+    const index = ranked.findIndex(([id]) => id === selectedRef.current)
+    const next = event.key === "Home" ? 0 : event.key === "End" ? ranked.length - 1 : index < 0 ? 0 : (index + (["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : -1) + ranked.length) % ranked.length
+    if (ranked[next]) selectCategory(ranked[next][0])
+  }
+
+  function selectAtDirection(x: number, y: number) {
+    const index = chartSliceAtPoint(x, y, ranked.map(([, amount]) => amount))
+    selectCategory(ranked[index]?.[0] ?? null)
+  }
+
   function selectAtPointer(event: PointerEvent<SVGSVGElement>) {
     const bounds = event.currentTarget.getBoundingClientRect()
     const x = (event.clientX - bounds.left) / bounds.width * 120 - 60
     const y = (event.clientY - bounds.top) / bounds.height * 120 - 60
     const radius = Math.hypot(x, y)
     if (radius < 32 || radius > 60) return
-    const fraction = ((Math.atan2(y, x) + Math.PI / 2 + Math.PI * 2) % (Math.PI * 2)) / (Math.PI * 2)
-    let cumulative = 0
-    for (const [id, amount] of ranked) {
-      cumulative += amount / total
-      if (fraction < cumulative) { selectCategory(id); return }
-    }
+    selectAtDirection(x, y)
   }
 
   return (
@@ -98,14 +109,7 @@ export function SpendingChart({ entries, categories, status, variant = "donut" }
               onPointerMove={selectAtPointer}
               onPointerUp={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId) }}
               onPointerLeave={event => { if (event.pointerType === "mouse" && !event.buttons) selectCategory(null) }}
-              onKeyDown={event => {
-                if (event.key === "Escape") { selectCategory(null); return }
-                if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return
-                event.preventDefault()
-                const index = ranked.findIndex(([id]) => id === selectedId)
-                const next = index < 0 ? 0 : (index + (["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : -1) + ranked.length) % ranked.length
-                selectCategory(ranked[next][0])
-              }}>
+              onKeyDown={navigateCategories}>
               <g transform="rotate(-90 60 60)">
               {ranked.map(([id, amount], index) => {
                 const offset = ranked.slice(0, index).reduce((sum, [, value]) => sum + value, 0) / total * 100
@@ -122,6 +126,10 @@ export function SpendingChart({ entries, categories, status, variant = "donut" }
               {selected && <span className="mt-1 text-xs text-muted-foreground">{percent.format(selected[1] / total)}</span>}
             </div>
           </div>
+          <ChartJoystick slices={ranked.map(([id, amount]) => ({ amount, color: colorFor(id) }))} index={ranked.findIndex(([id]) => id === selectedId)}
+            color={selected ? colorFor(selected[0]) : "var(--muted-foreground)"}
+            valueText={selected ? `${names.get(selected[0]) ?? "Kategorisiz"}, ${formatMoney(selected[1])}` : "Toplam harcama"}
+            onDirection={selectAtDirection} onReset={() => selectCategory(null)} />
           </> : <div role="img" aria-label={`Toplam harcama ${formatMoney(total)}. ${ranked.map(([id, amount]) => `${names.get(id) ?? "Kategorisiz"}: ${percent.format(amount / total)}`).join(", ")}`} className="flex h-4 w-full overflow-hidden rounded-full bg-muted">
             {ranked.map(([id, amount]) => <div key={id} className="h-full min-w-0" style={{ width: `${amount / total * 100}%`, backgroundColor: colorFor(id) }} title={`${names.get(id) ?? "Kategorisiz"}: ${formatMoney(amount)} (${percent.format(amount / total)})`} />)}
           </div>}
