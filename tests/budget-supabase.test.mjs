@@ -79,7 +79,7 @@ test("reads all pages and applies the authenticated owner to every table query",
 
 test("writes derive ownership from the session and database failure stays a failure", async () => {
   const calls = setup({ user: "owner-b" })
-  const saved = await saveEntry({ ...entryFromRow(row), user_id: "attacker" })
+  const saved = await saveEntry({ ...entryFromRow(row), paymentType: "cash", user_id: "attacker" })
   assert.ok(saved.entry)
   assert.equal(calls.find(call => call.table === "budget_entries").write.user_id, "owner-b")
   assert.equal(calls.find(call => call.table === "budget_entries").write.amount, 12.34)
@@ -325,4 +325,42 @@ test("baby edits preserve historical grams and detect conflicting revisions", as
   assert.match((await saveBabyEntry(input)).error, /başka bir kişi/)
   setup({ failure: true })
   assert.ok((await saveBabyEntry(input)).error)
+})
+
+test("new expenses require a payment choice, cards require an ID, cash and transfer do not", async () => {
+  const entry = entryFromRow(row)
+  const calls = setup()
+  assert.ok((await saveEntry(entry)).error)
+  assert.ok((await saveEntry({...entry, paymentType:"card"})).error)
+  assert.ok(calls.every(c => !c.write))
+  for (const paymentType of ["cash", "transfer"]) {
+    assert.equal((await saveEntry({...entry, paymentType})).entry.paymentType, paymentType)
+  }
+})
+
+test("card period is database-owned, deferral changes only the selected period", async () => {
+  const {cardGroups, entriesForMonth, removeMonthEntries, upsertBudgetEntry} = await import("../src/lib/budget.ts")
+  const original = entryFromRow({...row, spent_on:"2026-12-24", month:"2026-12-01",
+    card_id:id, payment_type:"card", card_period:"2026-12-01", deferred:false})
+  const next = {...original, deferred:true}
+  const calls = setup()
+  await saveEntry({...next,cardPeriod:"2099-01"},true)
+  const write = calls.find(c=>c.write).write
+  assert.equal(write.spent_on, original.date)
+  assert.equal(write.amount, original.amountCents/100)
+  assert.equal(write.deferred,true)
+  assert.ok(!("card_period" in write))
+  const rows = upsertBudgetEntry([original],next)
+  const month = (entries, m) => entriesForMonth(entries,m,"2027-01")
+  assert.equal(month(rows,"2026-12").length,0)
+  assert.equal(month(rows,"2027-01").length,1)
+  assert.equal(removeMonthEntries(rows,[id],"2026-12").length,1)
+  assert.equal(removeMonthEntries(rows,[id],"2027-01").length,0)
+  const restored = upsertBudgetEntry(rows, original)
+  assert.deepEqual(month(restored,"2026-12"),[original])
+  assert.equal(month(restored,"2027-01").length,0)
+  const parts = [original, {...original,id:"second",cardPeriod:"2027-01"}, {...original,id:"third",amountCents:100},
+    {...original,id:"cash",paymentType:"cash",cardId:undefined}, {...original,id:"old",paymentType:undefined,cardId:undefined}]
+  const groups = cardGroups(month(parts,"2026-12"),[{id,active:false},{id:"empty"}])
+  assert.deepEqual(groups.map(g=>[g.id,g.rows.length,g.total]),[[id,2,1334],["empty",0,0],["",1,1234]])
 })

@@ -3,13 +3,13 @@
 import { budgetContext as context } from "@/lib/budget-access";
 import { entryFromRow, fixedFromRow, amountToCents, type EntryRow, type FixedRow } from "@/lib/budget-mapping";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { budgetPeriodForDate, isValidMonth } from "@/lib/budget";
+import { entryPeriod, budgetPeriodForDate, isValidMonth } from "@/lib/budget";
 import { validCategory, validEntry } from "@/lib/budget-validation";
 import { groupCardStatements, isCardStatementCategory } from "@/lib/budget-categories";
-import type { BudgetCategory, BudgetEntry, BudgetPreferences } from "@/types/budget";
+import type { CreditCard, BudgetCategory, BudgetEntry, BudgetPreferences } from "@/types/budget";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ENTRY_COLUMNS = "id,label,amount,month,spent_on,created_at,category_id";
+const ENTRY_COLUMNS = "id,label,amount,month,spent_on,created_at,category_id,card_id,payment_type,card_period,deferred";
 const FIXED_COLUMNS = "id,name,amount,valid_from,valid_to,created_at";
 
 
@@ -27,13 +27,14 @@ async function readRows<T>(db: SupabaseClient, table: string, columns: string, u
 export async function loadBudget(): Promise<{ entries: BudgetEntry[]; preferences: BudgetPreferences; error: string }> {
   try {
     const { db, userId } = await context();
-    const [rows, categories, savingsRows, incomes, fixed, targetRows] = await Promise.all([
+    const [rows, categories, savingsRows, incomes, fixed, targetRows, cards] = await Promise.all([
       readRows<EntryRow>(db, "budget_entries", ENTRY_COLUMNS, userId),
       readRows<BudgetCategory>(db, "budget_categories", "id,name,created_at", userId),
       readRows<{ month: string; amount: number | string }>(db, "savings", "id,month,amount", userId),
       readRows<FixedRow>(db, "budget_incomes", FIXED_COLUMNS, userId),
       readRows<FixedRow>(db, "budget_fixed_expenses", FIXED_COLUMNS, userId),
       readRows<{ month: string; amount: number | string }>(db, "budget_savings_targets", "month,amount", userId),
+      readRows<CreditCard>(db, "budget_cards", "id,name,closing_day,active", userId),
     ]);
     if (!categories.every(validCategory)) throw new Error("Geçersiz kategori kaydı.");
     const savings: Record<string, number> = {};
@@ -57,7 +58,7 @@ export async function loadBudget(): Promise<{ entries: BudgetEntry[]; preference
       ...fixed.filter(row => amountToCents(row.amount) > 0).map(row => fixedFromRow(row, "expense")),
     ].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
     const grouped = groupCardStatements(categories, entries);
-    return { entries: grouped.entries, preferences: { categories: [...grouped.categories.filter(category => category.name.trim().toLocaleLowerCase("tr-TR") !== "sabit" && !automatic.some(item => item.id === category.id)), ...automatic], savings, savingsTargets }, error: "" };
+    return { entries: grouped.entries, preferences: { cards, categories: [...grouped.categories.filter(category => category.name.trim().toLocaleLowerCase("tr-TR") !== "sabit" && !automatic.some(item => item.id === category.id)), ...automatic], savings, savingsTargets }, error: "" };
   } catch {
     return { entries: [], preferences: { categories: [], savings: {} }, error: "Bütçe verileri yüklenemedi. Bağlantını kontrol edip tekrar dene." };
   }
@@ -69,7 +70,7 @@ function systemCategories(categories: BudgetCategory[]) {
   ];
 }
 
-export async function saveEntry(entry: BudgetEntry): Promise<{ entry?: BudgetEntry; category?: BudgetCategory; error?: string }> {
+export async function saveEntry(entry: BudgetEntry, editing = false): Promise<{ entry?: BudgetEntry; category?: BudgetCategory; error?: string }> {
   if (!validEntry(entry)) return { error: "İşlem bilgilerini kontrol et." };
   const source = /^(income|expense):(.+)$/.exec(entry.id);
   const rawId = source?.[2] ?? entry.id;
@@ -94,25 +95,41 @@ export async function saveEntry(entry: BudgetEntry): Promise<{ entry?: BudgetEnt
     }
     // A regular expense cannot be moved to another source table by editing it.
     if (source) return { error: "Geçersiz işlem." };
+    const payment = entry.paymentType;
+    if (payment === "card") {
+      if (!entry.cardId || !UUID.test(entry.cardId)) return { error: "Kredi kartı seçmelisin." };
+    } else if (payment !== "cash" && payment !== "transfer" && payment !== undefined) {
+      return { error: "Geçersiz ödeme türü." };
+    }
     const categoryResult = await db.from("budget_categories").select("id,name").eq("id", entry.categoryId!).eq("user_id", userId).single();
     if (categoryResult.error || !categoryResult.data) return { error: "Kategori bulunamadı." };
     const category: BudgetCategory = categoryResult.data;
     if (category.name.toLocaleLowerCase("tr-TR") === "kategorisiz") return { error: "Geçerli bir kategori seçmelisin." };
     const statementCategories = isCardStatementCategory(category.name) ? await readRows<BudgetCategory>(db, "budget_categories", "id,name", userId) : null;
     let storedMonth = `${entry.date.slice(0, 7)}-01`;
+    let storedCategory = category.id;
     let storedDate: string | null = entry.date;
-    if (statementCategories) {
+    if (statementCategories || !payment) {
       const previous = await db.from("budget_entries").select(ENTRY_COLUMNS).eq("id", rawId).eq("user_id", userId).maybeSingle();
       if (previous.error) throw previous.error;
-      if (previous.data && !previous.data.spent_on && entryFromRow(previous.data, true).date === entry.date) {
+      if (!payment && (!previous.data || previous.data.payment_type)) return { error: "Ödeme yöntemi seçmelisin." };
+      if (statementCategories?.some(item => item.id === previous.data?.category_id && isCardStatementCategory(item.name))) {
+        storedCategory = previous.data!.category_id!;
+      }
+      if (statementCategories && previous.data && !previous.data.spent_on && entryFromRow(previous.data, true).date === entry.date) {
         storedMonth = previous.data.month;
         storedDate = null;
       }
     }
-    const { data, error } = await db.from("budget_entries").upsert({
+    const payload = {
+      payment_type: payment ?? null, card_id: payment === "card" ? entry.cardId : null,
+      deferred: payment === "card" && entry.deferred === true,
       user_id: userId, id: rawId, label: entry.description.trim(), amount: entry.amountCents / 100,
-      month: storedMonth, spent_on: storedDate, category_id: category.id,
-    }, { onConflict: "id" }).select(ENTRY_COLUMNS).single();
+      month: storedMonth, spent_on: storedDate, category_id: storedCategory,
+    };
+    const table = db.from("budget_entries");
+    const write = editing || !payment ? table.update(payload).eq("user_id", userId).eq("id", rawId) : table.insert(payload);
+    const { data, error } = await write.select(ENTRY_COLUMNS).single();
     if (error) throw error;
     if (statementCategories) {
       const grouped = groupCardStatements(statementCategories, [entryFromRow(data, true)]);
@@ -139,12 +156,13 @@ export async function deleteEntries(ids: string[], month: string): Promise<{ del
       const statementIds = new Set(categories.filter(category => isCardStatementCategory(category.name)).map(category => category.id));
       const groups = new Map<string, EntryRow[]>();
       for (const row of originals.data as EntryRow[]) {
-        if (budgetPeriodForDate(entryFromRow(row, statementIds.has(row.category_id ?? "")).date) !== month) continue;
-        const key = `${row.month}|${row.spent_on ?? ""}|${row.category_id ?? ""}`;
+        if (entryPeriod(entryFromRow(row, statementIds.has(row.category_id ?? ""))) !== month) continue;
+        const key = `${row.card_period}|${row.deferred}|${row.month}|${row.spent_on ?? ""}|${row.category_id ?? ""}`;
         groups.set(key, [...(groups.get(key) ?? []), row]);
       }
       for (const rows of groups.values()) {
         let deletion = db.from("budget_entries").delete().eq("user_id", userId).in("id", rows.map(row => row.id)).eq("month", rows[0].month);
+        deletion = rows[0].card_period ? deletion.eq("card_period", rows[0].card_period).eq("deferred", rows[0].deferred) : deletion.is("card_period", null);
         deletion = rows[0].category_id ? deletion.eq("category_id", rows[0].category_id) : deletion.is("category_id", null);
         deletion = rows[0].spent_on ? deletion.eq("spent_on", rows[0].spent_on) : deletion.is("spent_on", null);
         const { data, error } = await deletion.select("id");
@@ -202,4 +220,19 @@ export async function saveSavingsTarget(month: string, cents: number): Promise<{
     if (error) throw error;
     return {};
   } catch { return { error: "Birikim hedefi kaydedilemedi." }; }
+}
+
+export async function saveCard(card: CreditCard) {
+  if (!card || (card.id !== "" && !UUID.test(card.id)) || typeof card.name !== "string" || !card.name.trim() || card.name.length > 60 ||
+      !Number.isInteger(card.closing_day) || card.closing_day < 1 || card.closing_day > 31 || typeof card.active !== "boolean")
+    return { error: "Kart adını ve kesim gününü kontrol et." };
+  try {
+    const { db, userId } = await context();
+    const fields = { name: card.name.trim(), closing_day: card.closing_day, active: card.active };
+    const table = db.from("budget_cards");
+    const query = card.id ? table.update(fields).eq("id", card.id).eq("user_id", userId) : table.insert({ ...fields, user_id: userId });
+    const { data, error } = await query.select("id,name,closing_day,active").single();
+    if (error) throw error;
+    return { card: data as CreditCard };
+  } catch { return { error: "Kart kaydedilemedi." }; }
 }

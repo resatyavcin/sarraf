@@ -1,5 +1,7 @@
 "use client"
 
+import { CardSettings, PaymentField } from "./credit-cards"
+import type { Payment } from "@/types/budget"
 import { PanelShell } from "@/components/layout/panel-shell"
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import { Info, X, Plus, Trash2, ChartNoAxesCombined, Zap } from "lucide-react"
@@ -9,13 +11,13 @@ import { BudgetTransactions } from "@/components/budget/budget-transactions"
 import { QuickExpenseDrawer } from "@/components/budget/quick-expense-drawer"
 import { ExpenseQuickActions } from "@/components/budget/expense-quick-actions"
 import { BudgetCards } from "@/components/budget/budget-cards"
-import { SpendingChart } from "@/components/budget/spending-chart"
+import dynamic from "next/dynamic"
 import { BudgetDateField } from "@/components/budget/budget-fields"
 import { BudgetCategoryField, BudgetCategoryManager, BudgetSummary } from "@/components/budget/budget-panels"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/booking-link/panel-sheet"
 import { saveEntry, deleteEntries, saveCategory, saveSavings, saveSavingsTarget } from "@/data/budget-server"
-import { budgetPeriodForDate, entriesForMonth, formatMoney, isValidDate, isValidMonth, parseAmount, removeMonthEntries, upsertBudgetEntry, todayLocal } from "@/lib/budget"
+import { entryPeriod, budgetPeriodForDate, entriesForMonth, formatMoney, isValidDate, isValidMonth, parseAmount, removeMonthEntries, upsertBudgetEntry, todayLocal } from "@/lib/budget"
 import { useHydrated } from "@/lib/use-hydrated"
 import { groupCardStatements } from "@/lib/budget-categories"
 import { cn } from "@/lib/utils"
@@ -23,7 +25,8 @@ import type { AccountProfile } from "@/types/account"
 import type { QuickAction } from "@/data/budget-quick-actions"
 import type { BudgetEntry, BudgetPreferences } from "@/types/budget"
 
-const inputClass = "h-12 w-full rounded-xl border bg-background px-3 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring"
+const SpendingChart = dynamic(() => import("./spending-chart").then(m => m.SpendingChart))
+const inputClass = "min-w-0 h-12 w-full rounded-xl border bg-background px-3 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring"
 const formatDate = (date: string) => new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "long", year: "numeric" }).format(new Date(`${date}T12:00:00`))
 
 export function BudgetView({ initial, quickActions, profile }: { profile: AccountProfile; quickActions: { items: QuickAction[]; error?: string }; initial: { entries: BudgetEntry[]; preferences: BudgetPreferences; error: string } }) {
@@ -43,6 +46,8 @@ export function BudgetView({ initial, quickActions, profile }: { profile: Accoun
   }
   function endSave() { savingRef.current = false; setSaving(false) }
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [payment,setPayment] = useState<Payment>({paymentType:"card"})
+  const cards = preferences.cards ?? []
   const legacyEditing = Boolean(editingId)
   const [categoryId, setCategoryId] = useState("")
   const [fixedOpen, setFixedOpen] = useState(false)
@@ -75,7 +80,10 @@ export function BudgetView({ initial, quickActions, profile }: { profile: Accoun
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [confirmation, setConfirmation] = useState("")
   const monthlyEntries = entriesForMonth(entries, month, currentMonth)
-  const latestMonth = entries.filter((entry) => !entry.recurrence).map((entry) => budgetPeriodForDate(entry.date)).sort().at(-1)
+  const latestMonth = entries.reduce((latest, entry) => {
+    const period = entry.recurrence ? "" : entryPeriod(entry)
+    return period > latest ? period : latest
+  }, "")
   const selectedIds = selected.filter((id) => monthlyEntries.some((entry) => entry.id === id && !entry.recurrence))
   const monthLabel = month ? new Intl.DateTimeFormat("tr-TR", { month: "long", year: "numeric" }).format(new Date(`${month}-01T12:00:00`)) : "…"
 
@@ -128,6 +136,7 @@ export function BudgetView({ initial, quickActions, profile }: { profile: Accoun
   }
 
   function openEntry(isRecurring: boolean, amountCents?: number) {
+    setPayment({paymentType:"card"})
     setEditingId(null)
     setCategoryId("")
     setRecurring(isRecurring)
@@ -142,6 +151,7 @@ export function BudgetView({ initial, quickActions, profile }: { profile: Accoun
   }
 
   function editEntry(entry: BudgetEntry) {
+    setPayment({paymentType:entry.paymentType,cardId:entry.cardId,deferred:entry.deferred})
     setEditingId(entry.id); setRecurring(Boolean(entry.recurrence))
     setKind(entry.kind); setDescription(entry.description); setAmount(String(entry.amountCents / 100).replace(".", ","))
     setDate(entry.date); setStartMonth(entry.date.slice(0, 7)); setEndMonth(entry.recurrence?.endMonth ?? ""); setCategoryId(entry.categoryId ?? ""); setError(""); setOpen(true)
@@ -160,12 +170,12 @@ export function BudgetView({ initial, quickActions, profile }: { profile: Accoun
     try {
       const current = entries
       const previous = current.find((entry) => entry.id === editingId)
-      const nextEntry: BudgetEntry = { id: editingId ?? crypto.randomUUID(), kind, description: description.trim(), amountCents, date: entryDate, createdAt: previous?.createdAt ?? new Date().toISOString(), ...(!fixedSource && categoryId ? { categoryId } : {}), ...(recurring ? { recurrence: { endMonth, excludedMonths: previous?.recurrence?.excludedMonths ?? [] } } : {}) }
-      const result = await saveEntry(nextEntry)
+      const nextEntry: BudgetEntry = { id: editingId ?? crypto.randomUUID(), kind, description: description.trim(), amountCents, date: entryDate, createdAt: previous?.createdAt ?? new Date().toISOString(), ...(!fixedSource && categoryId ? { categoryId, ...payment } : {}), ...(recurring ? { recurrence: { endMonth, excludedMonths: previous?.recurrence?.excludedMonths ?? [] } } : {}) }
+      const result = await saveEntry(nextEntry, Boolean(editingId))
       if (result.error || !result.entry) { setError(result.error ?? "İşlem kaydedilemedi."); return }
       setUpdated(current => upsertBudgetEntry(current, result.entry!))
       if (result.category) setUpdatedPreferences(current => ({ ...current, categories: current.categories.some(category => category.id === result.category!.id) ? current.categories : [...current.categories, result.category!] }))
-      setMonth(recurring ? (startMonth > currentMonth ? currentMonth : startMonth) : budgetPeriodForDate(date))
+      setMonth(recurring ? (startMonth > currentMonth ? currentMonth : startMonth) : entryPeriod(result.entry))
       setSelected([])
       setSelecting(false)
       setOpen(false)
@@ -180,7 +190,7 @@ export function BudgetView({ initial, quickActions, profile }: { profile: Accoun
       const result = await saveEntry(entry)
       if (result.error || !result.entry) { toast.error(result.error ?? "İşlem kaydedilemedi."); return false }
       setUpdated(current => upsertBudgetEntry(current, result.entry!))
-      goToMonth(budgetPeriodForDate(result.entry.date))
+      goToMonth(entryPeriod(result.entry))
       toast.success("Harcama eklendi")
       return true
     } catch { toast.error("İşlem kaydedilemedi. Bağlantını kontrol edip tekrar dene."); return false }
@@ -221,12 +231,15 @@ export function BudgetView({ initial, quickActions, profile }: { profile: Accoun
       <BudgetSummary readOnly={readOnly} entries={monthlyEntries} preferences={preferences} month={month} onSave={commitSavings} onSaveTarget={commitSavingsTarget} disabled={!hydrated || saving || Boolean(initial.error)} />
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-2"><BudgetCategoryManager readOnly={readOnly} categories={preferences.categories} disabled={!hydrated || saving || Boolean(initial.error)} onSave={commitCategories} /><Button variant="outline" className="rounded-full" disabled={!hydrated || saving || Boolean(initial.error)} onClick={() => setSpendingOpen(true)}><ChartNoAxesCombined className="size-4 text-orange-600 dark:text-orange-400" aria-hidden />Harcamalar</Button>{!readOnly && <Button variant="outline" className="rounded-full" disabled={!hydrated || saving || Boolean(initial.error)} onClick={() => openQuickExpense()}><Zap className="size-4 text-sky-600 dark:text-sky-400" aria-hidden />Hızlı işlem</Button>}</div>
+        <div className="flex flex-wrap gap-2"><CardSettings cards={cards} month={monthLabel} entries={monthlyEntries} disabled={saving || !hydrated || !!initial.error} edit={editEntry} fixed={()=>setFixedOpen(true)}
+          onChange={card=>setUpdatedPreferences(p=>({...p,cards:[...(p.cards ?? []).filter(c=>c.id!==card.id),card]}))} />
+          <BudgetCategoryManager readOnly={readOnly} categories={preferences.categories} disabled={!hydrated || saving || Boolean(initial.error)} onSave={commitCategories} /><Button variant="outline" className="rounded-full" disabled={!hydrated || saving || Boolean(initial.error)} onClick={() => setSpendingOpen(true)}><ChartNoAxesCombined className="size-4 text-orange-600 dark:text-orange-400" aria-hidden />Harcamalar</Button>{!readOnly && <Button variant="outline" className="rounded-full" disabled={!hydrated || saving || Boolean(initial.error)} onClick={() => openQuickExpense()}><Zap className="size-4 text-sky-600 dark:text-sky-400" aria-hidden />Hızlı işlem</Button>}</div>
       </div>
-      {!readOnly && <QuickExpenseDrawer key={quickExpense.session} open={quickExpense.open} onOpenChange={value => setQuickExpense(previous => ({ ...previous, open: value }))} initialAmount={quickExpense.amount} entries={entries} categories={preferences.categories} disabled={!hydrated || saving || Boolean(initial.error)} onSave={addQuickExpense} onAdd={amountCents => openEntry(false, amountCents)} />}
+      {!readOnly && <QuickExpenseDrawer cards={cards} key={quickExpense.session} open={quickExpense.open} onOpenChange={value => setQuickExpense(previous => ({ ...previous, open: value }))} initialAmount={quickExpense.amount} entries={entries} categories={preferences.categories} disabled={!hydrated || saving || Boolean(initial.error)} onSave={addQuickExpense} onAdd={amountCents => openEntry(false, amountCents)} />}
 
       <BudgetTransactions
         readOnly={readOnly}
+        cards={cards}
         key={month}
         entries={monthlyEntries}
         categories={preferences.categories}
@@ -249,7 +262,7 @@ export function BudgetView({ initial, quickActions, profile }: { profile: Accoun
         onAdd={amountCents => openEntry(false, amountCents)}
         onQuickAdd={openQuickExpense}
       />
-      {entries.some((entry) => entry.recurrence) && <>
+      <>
 
         <Sheet open={fixedOpen} onOpenChange={setFixedOpen}>
           <SheetContent>
@@ -257,14 +270,15 @@ export function BudgetView({ initial, quickActions, profile }: { profile: Accoun
               <SheetTitle>Sabit gelir ve giderler</SheetTitle>
               <SheetDescription>Her kayıt, belirlediğin aylar boyunca işlem hareketlerine eklenir.</SheetDescription>
             </SheetHeader>
+            <Button variant="outline" onClick={()=>{setFixedOpen(false);openEntry(true)}}>Sabit işlem ekle</Button>
             <ul className="divide-y divide-border/60">{entries.filter((entry) => entry.recurrence).map((entry) => <li key={entry.id} className="flex flex-col items-start gap-2 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0"><p className="break-words text-sm font-medium">{entry.description}</p><p className="mt-1 text-xs text-muted-foreground">{formatDate(entry.date).replace(/^1 /, "")} – {entry.recurrence!.endMonth ? formatDate(`${entry.recurrence!.endMonth}-01`).replace(/^1 /, "") : "Bitiş yok"}</p><p className="mt-1 text-xs text-muted-foreground">{entry.date.slice(0, 7) > currentMonth ? "Başlangıç ayını bekliyor" : entry.recurrence!.endMonth && entry.recurrence!.endMonth < currentMonth ? "Tamamlandı" : "Her ay tekrarlanıyor"}</p></div>
+              <div className="min-w-0 max-w-full"><p className="[overflow-wrap:anywhere] text-sm font-medium">{entry.description}</p><p className="mt-1 text-xs text-muted-foreground">{formatDate(entry.date).replace(/^1 /, "")} – {entry.recurrence!.endMonth ? formatDate(`${entry.recurrence!.endMonth}-01`).replace(/^1 /, "") : "Bitiş yok"}</p><p className="mt-1 text-xs text-muted-foreground">{entry.date.slice(0, 7) > currentMonth ? "Başlangıç ayını bekliyor" : entry.recurrence!.endMonth && entry.recurrence!.endMonth < currentMonth ? "Tamamlandı" : "Her ay tekrarlanıyor"}</p></div>
               <span className={cn("min-w-0 break-all text-sm font-semibold sm:shrink-0", entry.kind === "income" && "text-emerald-600 dark:text-emerald-400")}>{entry.kind === "income" ? "+" : "−"}{formatMoney(entry.amountCents)}<span className="block text-right text-xs font-normal text-muted-foreground">/ ay</span></span>
               {!readOnly && <Button variant="outline" className="rounded-full" onClick={() => { setFixedOpen(false); editEntry(entry) }}>Düzenle</Button>}
             </li>)}</ul>
           </SheetContent>
         </Sheet>
-      </>}
+      </>
       <Sheet open={spendingOpen} onOpenChange={setSpendingOpen}>
         <SheetContent>
           <SheetHeader>
@@ -313,19 +327,20 @@ export function BudgetView({ initial, quickActions, profile }: { profile: Accoun
         <SheetContent>
           <SheetHeader><SheetTitle>{editingId ? "İşlemi düzenle" : recurring ? "Sabit işlem ekle" : "İşlem ekle"}</SheetTitle><SheetDescription>{recurring ? "Belirlediğin aylar boyunca her ay otomatik yansır." : "Gelir veya giderini kaydet."}</SheetDescription></SheetHeader>
           {editingId && recurring && <p className="mb-5 rounded-xl bg-muted/40 p-3 text-sm text-muted-foreground">Sabit kayıttaki değişiklikler, geçerli olduğu tüm aylara uygulanır.</p>}
-          <form onSubmit={addEntry} className="space-y-5"><fieldset disabled={saving} className="space-y-5">
+          <form onSubmit={addEntry} className="min-w-0 space-y-5"><fieldset disabled={saving} className="min-w-0 space-y-5">
 
             <div role="group" aria-label="İşlem türü" className="grid grid-cols-2 gap-1 rounded-full bg-muted p-1">{(["income", "expense"] as const).map((value) => <button key={value} type="button" aria-pressed={kind === value} disabled={legacyEditing} onClick={() => { setKind(value); setCategoryId("") }} className={cn("rounded-full py-2.5 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring", kind === value && "bg-background shadow-sm")}>{value === "income" ? "Gelir" : "Gider"}</button>)}</div>
-            <label className="grid gap-2 text-sm font-medium">Tutar (₺)
+            <label className="grid min-w-0 grid-cols-1 gap-2 text-sm font-medium">Tutar (₺)
               <input required inputMode="decimal" placeholder="0,00" value={amount} onChange={(event) => setAmount(event.target.value)} className={inputClass} />
             </label>
+            {!fixedSource && <PaymentField cards={cards} value={payment} change={setPayment} original={entries.find(e=>e.id===editingId)} />}
             {!fixedSource && <BudgetCategoryField categories={preferences.categories} value={categoryId} onChange={setCategoryId} />}
-            <label className="grid gap-2 text-sm font-medium">Açıklama<input required maxLength={fixedSource ? 60 : 80} placeholder="Örn. kira, malzeme, ödeme" value={description} onChange={(event) => setDescription(event.target.value)} className={inputClass} /></label>
+            <label className="grid min-w-0 grid-cols-1 gap-2 text-sm font-medium">Açıklama<input required maxLength={fixedSource ? 60 : 80} placeholder="Örn. kira, malzeme, ödeme" value={description} onChange={(event) => setDescription(event.target.value)} className={inputClass} /></label>
             {open && !fixedSource && categoryId && <ExpenseQuickActions key={categoryId} categoryId={categoryId} items={quickItems.filter(item => item.categoryId === categoryId)} error={quickActions.error} onAdd={item => setQuickItems(current => [...current.filter(old => old.id !== item.id), item])} onRemove={id => setQuickItems(current => current.filter(item => item.id !== id))} description={description} onSelect={setDescription} disabled={saving} />}
 
             {!recurring && kind === "income" && <p className="rounded-xl bg-muted/40 px-3 py-3 text-sm">Kategori: <span className="font-medium">Gelir</span> <span className="text-muted-foreground">· Otomatik</span></p>}
             {recurring ? <div className="space-y-4">
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
                 <BudgetDateField label="Başlangıç ayı" value={startMonth} onChange={setStartMonth} monthOnly />
                 <BudgetDateField label="Bitiş ayı" value={endMonth} onChange={setEndMonth} monthOnly min={startMonth} optional />
               </div>

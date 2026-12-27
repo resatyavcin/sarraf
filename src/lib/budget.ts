@@ -52,10 +52,25 @@ export function budgetPeriodBounds(month: string) {
   return { min: `${shiftBudgetMonth(month, -1)}-25`, max: `${month}-24` }
 }
 
+export function entryPeriod(entry: BudgetEntry) {
+  return entry.cardPeriod ? (entry.deferred ? shiftBudgetMonth(entry.cardPeriod, 1) : entry.cardPeriod) : budgetPeriodForDate(entry.date)
+}
+
+export function cardGroups(entries: BudgetEntry[], cards: import("@/types/budget").CreditCard[]) {
+  const groups = new Map<string, BudgetEntry[]>(cards.map(card => [card.id, []]))
+  for (const row of entries) {
+    if (row.kind !== "expense" || row.recurrence || row.paymentType === "cash" || row.paymentType === "transfer") continue
+    const key = row.cardId ?? ""
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key)!.push(row)
+  }
+  return Array.from(groups, ([id, rows]) => ({ id, rows, total: budgetTotals(rows).expense }))
+}
+
 export function entriesForMonth(entries: BudgetEntry[], month: string, currentMonth: string): BudgetEntry[] {
   if (!isValidMonth(month)) return []
   return entries.flatMap((entry) => {
-    if (!entry.recurrence) return budgetPeriodForDate(entry.date) === month ? [entry] : []
+    if (!entry.recurrence) return entryPeriod(entry) === month ? [entry] : []
     if (month > currentMonth || month < entry.date.slice(0, 7) || (entry.recurrence.endMonth && month > entry.recurrence.endMonth) || entry.recurrence.excludedMonths.includes(month)) return []
     return [{ ...entry, date: `${month}-01` }]
   }).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))
@@ -64,7 +79,7 @@ export function entriesForMonth(entries: BudgetEntry[], month: string, currentMo
 export function removeMonthEntries(entries: BudgetEntry[], ids: string[], month: string): BudgetEntry[] {
   return entries.flatMap((entry) => {
     if (!ids.includes(entry.id)) return [entry]
-    if (entry.recurrence || budgetPeriodForDate(entry.date) !== month) return [entry]
+    if (entry.recurrence || entryPeriod(entry) !== month) return [entry]
     return []
   })
 }

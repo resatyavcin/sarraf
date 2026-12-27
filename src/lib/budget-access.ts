@@ -1,3 +1,4 @@
+import { cache } from "react";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 
@@ -11,11 +12,19 @@ export async function getAccountAccess(db: SupabaseClient, user: User) {
     : { ownerId: user.id, role: "owner" as const };
 }
 
-export async function budgetContext(ownerOnly = false) {
+
+export const requestAccount = cache(async () => {
   const db = await createClient();
   const { data: { user }, error } = await db.auth.getUser();
-  if (error || !user) throw new Error("Oturumun sona erdi. Lütfen yeniden giriş yap.");
+  if (error || !user) return null;
   const access = await getAccountAccess(db, user);
-  if (ownerOnly && access.role !== "owner") throw new Error("Paylaşım izinlerini yalnızca bütçe sahibi yönetebilir.");
   return { db, userId: access.ownerId, user, access };
+});
+
+export async function budgetContext(ownerOnly = false) {
+  const account = await requestAccount();
+  if (!account) throw new Error("Oturumun sona erdi. Lütfen yeniden giriş yap.");
+  const { access } = account;
+  if (ownerOnly && access.role !== "owner") throw new Error("Paylaşım izinlerini yalnızca bütçe sahibi yönetebilir.");
+  return account;
 }

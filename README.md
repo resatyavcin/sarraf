@@ -18,15 +18,18 @@ Kurulum kaynakları: [Supabase Google girişi](https://supabase.com/docs/guides/
 
 ## Bütçe kayıtları
 
-Bütçe kayıtları doğrudan mevcut Supabase tablolarından okunur ve aynı tablolara kaydedilir. Yeni tablo, sütun veya SQL güncellemesi gerekmez.
+Bütçe kayıtları doğrudan mevcut Supabase tablolarından okunur ve aynı tablolara kaydedilir. Yeni sürümden önce `supabase/migrations/20261227175145_budget_cards.sql` uygulanır. Eski istemcilerin ödeme yöntemi göndermediği kayıtlar kart atanmamış olarak kalır. Yeni sürümde normal ve hızlı giderler için kart, nakit veya havale seçilir. Gelirler ve sabitler bu seçimin dışındadır.
 
+Ayarlar → Kredi kartları, bütçe ekranında seçilen dönemi gösterir. Her ayrı taksit kaydı kendi döneminde bir işlem sayılır. Sabit tekrarlar taksit sayılmaz. `card_period` ilk kesim ayıdır ve `deferred` bir ay ileri taşır. Kesim günü dahildir. Kartın kesim günü sonradan değişirse mevcut işlemin dönemi korunur. Kart veya harcama tarihi değişirse dönem yeniden hesaplanır.
+
+- Kredi kartları: `budget_cards` (bütçe sahibi ve paylaşılan editörler).
 - İşlem giderleri: `budget_entries` (`label`, `amount`, `month`, `spent_on`, `category_id`).
 - Kategoriler: `budget_categories`.
 - Gelirler: `budget_incomes`.
 - Sabit giderler: `budget_fixed_expenses`.
 - Aylık birikim: `savings` (`month`, `amount`, `updated_at`).
 
-Her sorgu doğrulanmış oturumun `user_id` değeriyle sınırlandırılır. Mevcut RLS politikaları korunur. Veri erişimi `src/data/budget-server.ts` içinde mevcut Supabase tablosuna göre uygulanır.
+Her sorgu doğrulanmış oturumun erişebildiği bütçe sahibinin `user_id` değeriyle sınırlandırılır. Mevcut RLS politikaları korunur. Veri erişimi `src/data/budget-server.ts` içinde mevcut Supabase tablosuna göre uygulanır.
 
 Mevcut tablo sınırları forma uygulanır: gider açıklaması 80, gelir/sabit işlem adı 60 karakter. Gelir ve sabit giderlerde kategori alanı olmadığı için bu formlarda kategori otomatik belirlenir. Gider kaydında kategori zorunludur. “Kategorisiz” seçeneği yoktur. Sabit gelir/giderler kategori listesine eklenmez; tek seferlik gelirler “Gelir” kategorisinde gösterilir. Bu otomatik eşleştirme mevcut tablolardaki kayıt türünden türetilir; yeni sütun gerekmez. Otomatik kategoriler değiştirilemez. Tek seferlik gelirler aynı başlangıç/bitiş günüyle gelir tablosuna kaydedilir. Başlangıç ve bitişi aynı olan eski gelirler de aynı ayda tek işlem olarak gösterilir; toplam tutar değişmez. Gelir/gider türü düzenleme sırasında sabittir.
 

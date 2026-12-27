@@ -4,6 +4,7 @@ import { validEntry } from "./budget-validation";
 export type EntryRow = {
   id: string; label: string; amount: number | string;
   month: string; spent_on: string | null; created_at: string;
+  payment_type?: BudgetEntry["paymentType"]; card_id?: string; card_period?: string; deferred?: boolean;
   category_id: string | null;
 };
 export type FixedRow = {
@@ -25,6 +26,8 @@ export function entryFromRow(row: EntryRow, isStatement = false): BudgetEntry {
   const [year, month] = row.month.slice(0, 7).split("-").map(Number);
   const displayMonth = legacyStatement ? new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 7) : row.month.slice(0, 7);
   const entry: BudgetEntry = { id: row.id, kind: "expense", description: row.label, amountCents: amountToCents(row.amount),
+    ...(row.payment_type ? { paymentType: row.payment_type } : {}),
+    ...(row.card_id ? { cardId: row.card_id, cardPeriod: row.card_period?.slice(0,7), deferred: row.deferred } : {}),
     date: row.spent_on ?? (legacyStatement ? `${displayMonth}-01` : row.month), ...(legacyStatement ? { statementMonth: row.month.slice(0, 7) } : {}), createdAt: row.created_at,
     ...(row.category_id ? { categoryId: row.category_id } : {}) };
   if (!validEntry(entry)) throw new Error("Geçersiz bütçe kaydı.");

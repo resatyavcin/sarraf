@@ -1,5 +1,7 @@
 "use client"
 
+import { PaymentField } from "./credit-cards"
+import type { CreditCard, Payment } from "@/types/budget"
 import { useRef, useState, type KeyboardEvent } from "react"
 import { ArrowLeft, ChevronRight, Zap } from "lucide-react"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/booking-link/panel-sheet"
@@ -11,11 +13,12 @@ import { frequentExpenses, type FrequentExpense } from "@/lib/frequent-expenses"
 import { formatMoney, isValidDate, parseAmount, todayLocal } from "@/lib/budget"
 import type { BudgetCategory, BudgetEntry } from "@/types/budget"
 
-export function QuickExpenseDrawer({ entries, categories, disabled, onSave, onAdd, open, onOpenChange, initialAmount = "" }: {
-  entries: BudgetEntry[]; categories: BudgetCategory[]; disabled: boolean
+export function QuickExpenseDrawer({ cards, entries, categories, disabled, onSave, onAdd, open, onOpenChange, initialAmount = "" }: {
+  cards: CreditCard[]; entries: BudgetEntry[]; categories: BudgetCategory[]; disabled: boolean
   onSave: (entry: BudgetEntry) => Promise<boolean>; onAdd: (amountCents?: number) => void
   open: boolean; onOpenChange: (open: boolean) => void; initialAmount?: string
 }) {
+  const [payment,setPayment] = useState<Payment>({paymentType:"card"})
   const [choice, setChoice] = useState<FrequentExpense | null>(null)
   const [amount, setAmount] = useState(initialAmount)
   const [date, setDate] = useState(todayLocal)
@@ -36,17 +39,18 @@ export function QuickExpenseDrawer({ entries, categories, disabled, onSave, onAd
   }
   async function save() {
     if (busy.current || disabled || !choice || cents === null || !isValidDate(date)) return
+    if (payment.paymentType === "card" && !payment.cardId) { setError("Kart veya ödeme yöntemi seç."); return }
     busy.current = true
     setSaving(true)
     setError("")
     try {
-      const saved = await onSave({ id: crypto.randomUUID(), kind: "expense", description: choice.description, categoryId: choice.categoryId, amountCents: cents, date, createdAt: new Date().toISOString() })
+      const saved = await onSave({ ...payment, id: crypto.randomUUID(), kind: "expense", description: choice.description, categoryId: choice.categoryId, amountCents: cents, date, createdAt: new Date().toISOString() })
       if (saved) onOpenChange(false)
     } catch { setError("İşlem kaydedilemedi. Tekrar dene.") }
     finally { busy.current = false; setSaving(false) }
   }
   function keyboard(event: KeyboardEvent) {
-    if (!choice || (event.target as HTMLElement).closest('[role="dialog"]') !== event.currentTarget || (event.target as HTMLElement).closest('[data-date-field]')) return
+    if (!choice || (event.target as HTMLElement).closest('[role="dialog"]') !== event.currentTarget || (event.target as HTMLElement).closest('[data-date-field],select')) return
     if (/^\d$/.test(event.key) || [",", ".", "Backspace", "Delete"].includes(event.key)) {
       event.preventDefault()
       press(["Backspace", "Delete"].includes(event.key) ? "delete" : event.key === "." ? "," : event.key)
@@ -60,7 +64,8 @@ export function QuickExpenseDrawer({ entries, categories, disabled, onSave, onAd
         </SheetHeader>
         {choice ? <div className="flex flex-1 flex-col" data-vaul-no-drag>
           <Button variant="ghost" className="-ml-3 self-start rounded-full text-xs text-muted-foreground" disabled={saving} onClick={() => { setChoice(null); setError("") }}><ArrowLeft className="size-3.5" aria-hidden />Harcamalara dön</Button>
-          <fieldset disabled={saving || disabled} className="flex flex-1 flex-col">
+          <fieldset disabled={saving || disabled} className="flex min-w-0 flex-1 flex-col">
+            <PaymentField cards={cards} value={payment} change={setPayment} />
             <div className="my-auto pb-5">
               <AmountDisplay value={amount} />
               <div data-date-field className="flex justify-center"><BudgetDateField label="Tarih" value={date} onChange={setDate} compact /></div>

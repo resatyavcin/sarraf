@@ -24,6 +24,7 @@ function SelectionCheckbox({ checked, onCheckedChange, label }: { checked: boole
 }
 
 type TransactionProps = {
+  cards: import("@/types/budget").CreditCard[]
   readOnly?: boolean
   entries: BudgetEntry[]
   categories: BudgetCategory[]
@@ -45,7 +46,7 @@ type TransactionProps = {
 }
 
 export function BudgetTransactions({
-  readOnly = false, entries, categories, query, filter, onQuery: updateQuery, onFilter: updateFilter,
+  cards, readOnly = false, entries, categories, query, filter, onQuery: updateQuery, onFilter: updateFilter,
   selecting, selectedIds, onToggleSelection, onSelect, onEdit, loading, saving, error, onLatestMonth, onAdd, onQuickAdd,
 }: TransactionProps) {
   const [requestedPage, setPage] = useState(1)
@@ -162,7 +163,8 @@ export function BudgetTransactions({
               {group.map((entry) => {
                 const income = entry.kind === "income"
                 const metadata = [income ? "Gelir" : "Gider", entry.categoryId && (names.get(entry.categoryId) ?? "Kategorisiz"),
-                  entry.recurrence && "Her ay sabit", !date && (entry.statementMonth ? `${new Intl.DateTimeFormat("tr-TR", { month: "long", year: "numeric" }).format(new Date(`${entry.date.slice(0, 7)}-01T12:00:00`))} dönemi` : dateLabel(entry.date))].filter(Boolean).join(" · ")
+                  entry.cardId ? cards.find(c=>c.id===entry.cardId)?.name : entry.paymentType === "cash" ? "Nakit" : entry.paymentType === "transfer" ? "Havale" : "",
+                  entry.deferred && "Sonraki ekstre", entry.recurrence && "Her ay sabit", !date && (entry.statementMonth ? `${new Intl.DateTimeFormat("tr-TR", { month: "long", year: "numeric" }).format(new Date(`${entry.date.slice(0, 7)}-01T12:00:00`))} dönemi` : dateLabel(entry.date))].filter(Boolean).join(" · ")
                 return (
                   <li key={entry.id} className={cn("relative flex items-center gap-2 px-3 py-3 sm:gap-3 sm:px-5", selecting && !entry.recurrence && "cursor-pointer", selected.has(entry.id) && "bg-muted/50")}>
                     {selecting && !entry.recurrence ? (

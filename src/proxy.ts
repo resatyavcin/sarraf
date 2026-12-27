@@ -16,7 +16,8 @@ export async function proxy(request: NextRequest) {
       },
     },
   });
-  await supabase.auth.getUser();
+  // Refresh cookies only. Pages and actions verify identity with getUser().
+  await supabase.auth.getSession();
   response.headers.set("Cache-Control", "private, no-store");
   return response;
 }
